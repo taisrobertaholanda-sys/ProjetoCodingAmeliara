@@ -1,0 +1,575 @@
+/*
+ * ---------------------------------------------------------------
+ * NUCLEO ACESSO INCLUSIVO
+ * Sistema de cadastro e acompanhamento de solicitacoes de
+ * acessibilidade e inclusao.
+ *
+ * Aluna.......: Tais Roberta de Holanda Santos
+ * Curso.......: Analise e Desenvolvimento de Sistemas - Senac
+ * Disciplina..: Logica de Programacao
+ * Professora..: Ameliara Freire Santos
+ * Atividade...: Mini Projeto - Projeto 2 (Acessibilidade e Inclusao)
+ * Linguagem...: C
+ *
+ * Funcionamento geral:
+ *  - Cada solicitacao e um registro (struct TSolicitacao).
+ *  - Os registros ficam gravados em arquivo binario
+ *    ("solicitacoes.dat") e sao reaproveitados toda vez que
+ *    o programa e aberto.
+ *  - A remocao e logica: o registro e zerado (codigo = 0) e
+ *    passa a ser ignorado nas listagens e indicadores.
+ *  - Para respeitar a privacidade, so sao pedidos dados
+ *    necessarios ao acompanhamento (nao ha campo de diagnostico).
+ *
+ * Base: modelo de cadastro de alunos fornecido pela professora.
+ * ---------------------------------------------------------------
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#define ARQUIVO "solicitacoes.dat"
+
+/*--------------------------------------------------*/
+/* REGISTRO (STRUCT)                                */
+/* Guarda todos os dados de uma solicitacao.        */
+/*--------------------------------------------------*/
+typedef struct {
+    int  codigo;            /* 0 = registro removido */
+    char nome[50];
+    char matricula[20];     /* pode ficar vazio (quando nao houver) */
+    int  faixaEtaria;       /* 1 a 4 */
+    int  tipo;              /* 1 a 6 */
+    char recurso[60];
+    char setor[40];
+    int  dia, mes, ano;     /* data de abertura */
+    int  prioridade;        /* 1 a 3 */
+    int  categorias[6];     /* 1 = marcada, 0 = nao marcada */
+    int  status;            /* 1 a 5 */
+    char observacao[100];
+} TSolicitacao;
+
+/*--------------------------------------------------*/
+/* VARIAVEIS GLOBAIS                                */
+/* parq      -> ponteiro do arquivo de dados        */
+/* sol_aux   -> registro de trabalho (le/grava)     */
+/* sol_nula  -> registro zerado, usado na remocao   */
+/*--------------------------------------------------*/
+FILE *parq;
+TSolicitacao sol_aux, sol_nula;
+
+/*--------------------------------------------------*/
+/* TEXTOS DAS TELAS                                 */
+/* Convertem o numero digitado em texto             */
+/* (ex.: NOMES_TIPO[2] = "Visual").                 */
+/*--------------------------------------------------*/
+const char *NOMES_TIPO[7] = {"", "Mobilidade", "Visual", "Auditiva",
+                             "Intelectual/aprend.", "Comunicacao", "Outra"};
+const char *NOMES_CATEGORIA[6] = {"Tecnologia assistiva", "Acessibilidade fisica",
+                                  "Material acessivel", "Comunicacao acessivel",
+                                  "Adaptacao pedagogica", "Atendimento especializado"};
+const char *NOMES_PRIORIDADE[4] = {"", "Baixa", "Media", "Alta"};
+const char *NOMES_STATUS[6] = {"", "Recebida", "Em analise", "Em atendimento",
+                               "Concluida", "Indeferida"};
+const char *NOMES_FAIXA[5] = {"", "Ate 17 anos", "18 a 29 anos",
+                              "30 a 59 anos", "60 anos ou mais"};
+
+/*--------------------------------------------------*/
+/* FUNCOES VISUAIS                                  */
+/*--------------------------------------------------*/
+
+/* Desenha uma linha de tracos para separar as areas da tela */
+void linha() {
+    int i;
+    for (i = 1; i <= 78; i++)
+        printf("_");
+    printf("\n");
+}
+
+/* Mostra o titulo do sistema no topo das telas */
+void cabec() {
+    printf("\n");
+    linha();
+    printf("                        NUCLEO ACESSO INCLUSIVO\n");
+    linha();
+}
+
+/* Espera o usuario teclar ENTER para voltar ao menu */
+void pausa() {
+    char lixo[10];
+    printf("\nTecle ENTER para voltar ao menu...");
+    fgets(lixo, sizeof(lixo), stdin);
+}
+
+/*--------------------------------------------------*/
+/* ARQUIVO                                          */
+/*--------------------------------------------------*/
+
+/* Abre o arquivo de dados; se ele ainda nao existir, cria um novo */
+void abre_arquivo() {
+    parq = fopen(ARQUIVO, "r+b");          /* tenta abrir o existente */
+    if (parq == NULL)
+        parq = fopen(ARQUIVO, "w+b");      /* se nao existe, cria */
+}
+
+/*--------------------------------------------------*/
+/* LEITURA E VALIDACAO DE DADOS                     */
+/* Tudo e lido com fgets para evitar problemas do   */
+/* scanf (buffer sujo, textos com espacos, loops).  */
+/*--------------------------------------------------*/
+
+/* Le um numero inteiro dentro de um intervalo, repetindo ate ser valido */
+int lerInteiro(const char *msg, int min, int max) {
+    char buffer[50];
+    int valor;
+    while (1) {
+        printf("%s", msg);
+        if (fgets(buffer, sizeof(buffer), stdin) == NULL)
+            exit(0);                     /* entrada encerrada */
+        if (sscanf(buffer, "%d", &valor) == 1 && valor >= min && valor <= max)
+            return valor;
+        printf("  Valor invalido! Digite um numero de %d a %d.\n", min, max);
+    }
+}
+
+/* Le um texto (com espacos). Se obrigatorio = 1, nao aceita vazio */
+void lerTexto(const char *msg, char *destino, int tamanho, int obrigatorio) {
+    char buffer[200];
+    int len;
+    while (1) {
+        printf("%s", msg);
+        if (fgets(buffer, sizeof(buffer), stdin) == NULL)
+            exit(0);                     /* entrada encerrada */
+        len = strlen(buffer);
+        if (len > 0 && buffer[len - 1] == '\n')
+            buffer[len - 1] = '\0';
+        if (obrigatorio && strlen(buffer) == 0) {
+            printf("  Este campo e obrigatorio!\n");
+            continue;
+        }
+        strncpy(destino, buffer, tamanho - 1);
+        destino[tamanho - 1] = '\0';
+        return;
+    }
+}
+
+/* Devolve 1 se o ano for bissexto, 0 caso contrario */
+int anoBissexto(int ano) {
+    return (ano % 4 == 0 && ano % 100 != 0) || (ano % 400 == 0);
+}
+
+/* Confere se o dia existe naquele mes (ex.: 31/02 e invalido) */
+int dataValida(int dia, int mes, int ano) {
+    int diasMes[13] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (anoBissexto(ano))
+        diasMes[2] = 29;
+    return dia >= 1 && dia <= diasMes[mes];
+}
+
+/* Le dia, mes e ano e repete ate formar uma data valida */
+void lerData(TSolicitacao *s) {
+    do {
+        printf("Data de abertura:\n");
+        s->dia = lerInteiro("  Dia: ", 1, 31);
+        s->mes = lerInteiro("  Mes: ", 1, 12);
+        s->ano = lerInteiro("  Ano: ", 2000, 2100);
+        if (!dataValida(s->dia, s->mes, s->ano))
+            printf("  Data inexistente! Digite novamente.\n");
+    } while (!dataValida(s->dia, s->mes, s->ano));
+}
+
+/* Le as categorias: uma pergunta sim/nao para cada, minimo uma marcada */
+void lerCategorias(TSolicitacao *s) {
+    int i, marcadas;
+    do {
+        printf("Categorias de atendimento (pode marcar mais de uma):\n");
+        marcadas = 0;
+        for (i = 0; i < 6; i++) {
+            printf("  %d - %s", i + 1, NOMES_CATEGORIA[i]);
+            s->categorias[i] = lerInteiro(" (1-sim/0-nao): ", 0, 1);
+            marcadas += s->categorias[i];
+        }
+        if (marcadas == 0)
+            printf("  Marque pelo menos uma categoria!\n");
+    } while (marcadas == 0);
+}
+
+/* Mostra os tipos de necessidade (1 a 6) e le a escolha */
+void lerTipo(TSolicitacao *s) {
+    int i;
+    for (i = 1; i <= 6; i++)
+        printf("  %d - %s\n", i, NOMES_TIPO[i]);
+    s->tipo = lerInteiro("Tipo de necessidade (1 a 6): ", 1, 6);
+}
+
+/* Mostra as faixas etarias (1 a 4) e le a escolha */
+void lerFaixa(TSolicitacao *s) {
+    int i;
+    for (i = 1; i <= 4; i++)
+        printf("  %d - %s\n", i, NOMES_FAIXA[i]);
+    s->faixaEtaria = lerInteiro("Faixa etaria (1 a 4): ", 1, 4);
+}
+
+/* Le a prioridade (1-baixa, 2-media, 3-alta) */
+void lerPrioridade(TSolicitacao *s) {
+    s->prioridade = lerInteiro("Prioridade (1-baixa/2-media/3-alta): ", 1, 3);
+}
+
+/* Le o status (1 a 5) e a observacao sobre o andamento */
+void lerStatus(TSolicitacao *s) {
+    int i;
+    for (i = 1; i <= 5; i++)
+        printf("  %d - %s\n", i, NOMES_STATUS[i]);
+    s->status = lerInteiro("Status (1 a 5): ", 1, 5);
+    lerTexto("Observacao do andamento: ", s->observacao, sizeof(s->observacao), 0);
+}
+
+/* Junta os nomes das categorias marcadas em um unico texto
+   (ex.: "Material acessivel, Comunicacao acessivel") */
+void montaCategorias(TSolicitacao *s, char *saida) {
+    int i;
+    saida[0] = '\0';
+    for (i = 0; i < 6; i++) {
+        if (s->categorias[i]) {
+            if (strlen(saida) > 0)
+                strcat(saida, ", ");
+            strcat(saida, NOMES_CATEGORIA[i]);
+        }
+    }
+}
+
+/*--------------------------------------------------*/
+/* BUSCA E EXIBICAO DE REGISTROS                    */
+/*--------------------------------------------------*/
+
+/* Devolve a posicao (0, 1, 2...) do registro no arquivo, ou -1 */
+int procura(int codigo) {
+    int p = 0;
+    rewind(parq);
+    while (fread(&sol_aux, sizeof(TSolicitacao), 1, parq) == 1) {
+        if (sol_aux.codigo == codigo)
+            return p;
+        p++;
+    }
+    return -1;
+}
+
+/* Le o registro da posicao indicada e mostra todos os campos */
+void mostre(int pos) {
+    char cats[300];
+    fseek(parq, pos * sizeof(TSolicitacao), SEEK_SET);
+    fread(&sol_aux, sizeof(TSolicitacao), 1, parq);
+    montaCategorias(&sol_aux, cats);
+
+    printf("\n");
+    linha();
+    printf("Codigo...........: %05d\n", sol_aux.codigo);
+    printf("Solicitante......: %s\n", sol_aux.nome);
+    printf("Matricula/ID.....: %s\n", strlen(sol_aux.matricula) ? sol_aux.matricula : "(nao informado)");
+    printf("Faixa etaria.....: %s\n", NOMES_FAIXA[sol_aux.faixaEtaria]);
+    printf("Tipo necessidade.: %s\n", NOMES_TIPO[sol_aux.tipo]);
+    printf("Recurso/adaptacao: %s\n", sol_aux.recurso);
+    printf("Setor/curso......: %s\n", sol_aux.setor);
+    printf("Data de abertura.: %02d/%02d/%04d\n", sol_aux.dia, sol_aux.mes, sol_aux.ano);
+    printf("Prioridade.......: %s\n", NOMES_PRIORIDADE[sol_aux.prioridade]);
+    printf("Categorias.......: %s\n", cats);
+    printf("Status...........: %s\n", NOMES_STATUS[sol_aux.status]);
+    printf("Observacao.......: %s\n", strlen(sol_aux.observacao) ? sol_aux.observacao : "-");
+    linha();
+}
+
+/*--------------------------------------------------*/
+/* FUNCIONALIDADES DO MENU                          */
+/*--------------------------------------------------*/
+
+/* OPCAO 1 - Cadastra novas solicitacoes (codigo nao pode repetir) */
+
+void inserir() {
+    int resp, cod;
+    do {
+        cabec();
+        printf("\nCadastrar solicitacao\n\n");
+
+        cod = lerInteiro("Codigo da solicitacao (numero maior que 0): ", 1, 99999);
+        if (procura(cod) != -1) {
+            printf("\nJa existe uma solicitacao com este codigo!\n");
+        } else {
+            sol_aux = sol_nula;          /* limpa o registro */
+            sol_aux.codigo = cod;
+            lerTexto("Nome da pessoa solicitante: ", sol_aux.nome, sizeof(sol_aux.nome), 1);
+            lerTexto("Matricula/identificador (ENTER se nao houver): ",
+                     sol_aux.matricula, sizeof(sol_aux.matricula), 0);
+            lerFaixa(&sol_aux);
+            lerTipo(&sol_aux);
+            lerTexto("Recurso/adaptacao solicitada: ", sol_aux.recurso, sizeof(sol_aux.recurso), 1);
+            lerTexto("Setor/curso relacionado: ", sol_aux.setor, sizeof(sol_aux.setor), 1);
+            lerData(&sol_aux);
+            lerPrioridade(&sol_aux);
+            lerCategorias(&sol_aux);
+            lerStatus(&sol_aux);
+
+            fseek(parq, 0, SEEK_END);    /* grava no final do arquivo */
+            fwrite(&sol_aux, sizeof(TSolicitacao), 1, parq);
+            fflush(parq);
+            printf("\nSolicitacao cadastrada com sucesso!\n");
+        }
+        resp = lerInteiro("\nDeseja cadastrar outra (1-sim/0-nao)? ", 0, 1);
+    } while (resp == 1);
+}
+
+/* OPCAO 2 - Localiza pelo codigo e altera os dados escolhidos.
+   Inclui a atualizacao de status e observacao do andamento. */
+void editar() {
+    int cod, pos, resp, campo;
+    do {
+        cabec();
+        printf("\nEditar solicitacao\n\n");
+        cod = lerInteiro("Codigo da solicitacao: ", 1, 99999);
+        pos = procura(cod);
+        if (pos == -1) {
+            printf("\nSolicitacao nao encontrada!\n");
+        } else {
+            mostre(pos);                 /* carrega o registro em sol_aux */
+            do {
+                printf("\nQual dado deseja alterar?\n");
+                printf(" 1 - Nome            2 - Matricula/ID     3 - Faixa etaria\n");
+                printf(" 4 - Tipo            5 - Recurso          6 - Setor/curso\n");
+                printf(" 7 - Data            8 - Prioridade       9 - Categorias\n");
+                printf("10 - Status e observacao\n");
+                printf(" 0 - Concluir (salvar)\n");
+                campo = lerInteiro("Opcao: ", 0, 10);
+                switch (campo) {
+                    case 1: lerTexto("Novo nome: ", sol_aux.nome, sizeof(sol_aux.nome), 1); break;
+                    case 2: lerTexto("Nova matricula/ID: ", sol_aux.matricula, sizeof(sol_aux.matricula), 0); break;
+                    case 3: lerFaixa(&sol_aux); break;
+                    case 4: lerTipo(&sol_aux); break;
+                    case 5: lerTexto("Novo recurso/adaptacao: ", sol_aux.recurso, sizeof(sol_aux.recurso), 1); break;
+                    case 6: lerTexto("Novo setor/curso: ", sol_aux.setor, sizeof(sol_aux.setor), 1); break;
+                    case 7: lerData(&sol_aux); break;
+                    case 8: lerPrioridade(&sol_aux); break;
+                    case 9: lerCategorias(&sol_aux); break;
+                    case 10: lerStatus(&sol_aux); break;
+                }
+            } while (campo != 0);
+
+            fseek(parq, pos * sizeof(TSolicitacao), SEEK_SET);
+            fwrite(&sol_aux, sizeof(TSolicitacao), 1, parq);
+            fflush(parq);
+            printf("\nSolicitacao alterada com sucesso!\n");
+            mostre(pos);
+        }
+        resp = lerInteiro("\nDeseja editar outra (1-sim/0-nao)? ", 0, 1);
+    } while (resp == 1);
+}
+
+/* OPCAO 3 - Remocao logica: zera o registro apos confirmacao */
+void remover() {
+    int cod, pos, conf, resp;
+    memset(&sol_nula, 0, sizeof(TSolicitacao));   /* registro zerado: codigo 0 */
+    do {
+        cabec();
+        printf("\nRemover solicitacao\n\n");
+        cod = lerInteiro("Codigo da solicitacao: ", 1, 99999);
+        pos = procura(cod);
+        if (pos == -1) {
+            printf("\nSolicitacao nao encontrada!\n");
+        } else {
+            mostre(pos);
+            conf = lerInteiro("\nDeseja remover esta solicitacao (1-sim/0-nao)? ", 0, 1);
+            if (conf == 1) {
+                fseek(parq, pos * sizeof(TSolicitacao), SEEK_SET);
+                fwrite(&sol_nula, sizeof(TSolicitacao), 1, parq);
+                fflush(parq);
+                printf("\nSolicitacao removida com sucesso!\n");
+            } else {
+                printf("\nRemocao cancelada!\n");
+            }
+        }
+        resp = lerInteiro("\nDeseja remover outra (1-sim/0-nao)? ", 0, 1);
+    } while (resp == 1);
+}
+
+/*--------------------------------------------------*/
+/* LISTAGENS (OPCOES 4 A 8)                         */
+/*--------------------------------------------------*/
+
+/*
+ * Listagem generica.
+ * filtro: 0 = geral | 1 = tipo | 2 = categoria | 3 = prioridade | 4 = status
+ * valor : valor procurado (ignorado na listagem geral)
+ */
+void listar(int filtro, int valor) {
+    char cats[300];
+    int ok, achou = 0;
+
+    printf("\n");
+    linha();
+    printf("%-6s %-20s %-20s %-18s %-10s %-14s\n",
+           "Codigo", "Solicitante", "Tipo", "Prioridade", "Status", "");
+    linha();
+
+    rewind(parq);
+    while (fread(&sol_aux, sizeof(TSolicitacao), 1, parq) == 1) {
+        if (sol_aux.codigo == 0)
+            continue;                    /* ignora removidos */
+
+        ok = 1;
+        switch (filtro) {
+            case 1: ok = (sol_aux.tipo == valor); break;
+            case 2: ok = sol_aux.categorias[valor - 1]; break;
+            case 3: ok = (sol_aux.prioridade == valor); break;
+            case 4: ok = (sol_aux.status == valor); break;
+        }
+
+        if (ok) {
+            montaCategorias(&sol_aux, cats);
+            printf("%05d  %-20.20s %-20s %-18s %s\n",
+                   sol_aux.codigo, sol_aux.nome, NOMES_TIPO[sol_aux.tipo],
+                   NOMES_PRIORIDADE[sol_aux.prioridade], NOMES_STATUS[sol_aux.status]);
+            printf("       Categoria(s): %s\n", cats);
+            achou++;
+        }
+    }
+    linha();
+    if (achou == 0)
+        printf("Nenhuma solicitacao encontrada.\n");
+    else
+        printf("Total listado: %d\n", achou);
+}
+
+/* OPCAO 4 - Lista todas as solicitacoes */
+void listagemGeral() {
+    cabec();
+    printf("\nListagem geral\n");
+    listar(0, 0);
+    pausa();
+}
+
+/* OPCAO 5 - Lista por tipo de necessidade */
+void listagemPorTipo() {
+    int i, v;
+    cabec();
+    printf("\nListagem por tipo de necessidade\n\n");
+    for (i = 1; i <= 6; i++)
+        printf("  %d - %s\n", i, NOMES_TIPO[i]);
+    v = lerInteiro("Tipo (1 a 6): ", 1, 6);
+    listar(1, v);
+    pausa();
+}
+
+/* OPCAO 6 - Lista por categoria de atendimento */
+void listagemPorCategoria() {
+    int i, v;
+    cabec();
+    printf("\nListagem por categoria de atendimento\n\n");
+    for (i = 0; i < 6; i++)
+        printf("  %d - %s\n", i + 1, NOMES_CATEGORIA[i]);
+    v = lerInteiro("Categoria (1 a 6): ", 1, 6);
+    listar(2, v);
+    pausa();
+}
+
+/* OPCAO 7 - Lista por prioridade */
+void listagemPorPrioridade() {
+    int v;
+    cabec();
+    printf("\nListagem por prioridade\n\n");
+    v = lerInteiro("Prioridade (1-baixa/2-media/3-alta): ", 1, 3);
+    listar(3, v);
+    pausa();
+}
+
+/* OPCAO 8 - Lista por status */
+void listagemPorStatus() {
+    int i, v;
+    cabec();
+    printf("\nListagem por status\n\n");
+    for (i = 1; i <= 5; i++)
+        printf("  %d - %s\n", i, NOMES_STATUS[i]);
+    v = lerInteiro("Status (1 a 5): ", 1, 5);
+    listar(4, v);
+    pausa();
+}
+
+/*--------------------------------------------------*/
+/* INDICADORES (OPCAO 9)                            */
+/* Total, em aberto (status 1, 2 ou 3), concluidas  */
+/* (status 4) e percentual de conclusao.            */
+/*--------------------------------------------------*/
+void indicadores() {
+    int total = 0, abertas = 0, concluidas = 0;
+    float percentual = 0;
+
+    rewind(parq);
+    while (fread(&sol_aux, sizeof(TSolicitacao), 1, parq) == 1) {
+        if (sol_aux.codigo == 0)
+            continue;
+        total++;
+        if (sol_aux.status >= 1 && sol_aux.status <= 3)
+            abertas++;
+        else if (sol_aux.status == 4)
+            concluidas++;
+    }
+
+    if (total > 0)                       /* evita divisao por zero */
+        percentual = (float) concluidas / total * 100;
+
+    cabec();
+    printf("\nIndicadores\n\n");
+    linha();
+    printf("%-30s %s\n", "Indicador", "Resultado");
+    linha();
+    printf("%-30s %d\n", "Total de solicitacoes", total);
+    printf("%-30s %d\n", "Solicitacoes em aberto", abertas);
+    printf("%-30s %d\n", "Solicitacoes concluidas", concluidas);
+    printf("%-30s %.2f%%\n", "Percentual de conclusao", percentual);
+    linha();
+    pausa();
+}
+
+/*--------------------------------------------------*/
+/* PROGRAMA PRINCIPAL                               */
+/* Abre o arquivo e repete o menu ate digitar 0.    */
+/*--------------------------------------------------*/
+int main() {
+    int op;
+
+    memset(&sol_nula, 0, sizeof(TSolicitacao));
+    abre_arquivo();
+    if (parq == NULL) {
+        printf("Erro: nao foi possivel abrir o arquivo de dados!\n");
+        return 1;
+    }
+
+    do {
+        cabec();
+        printf("\n 1 - Cadastrar solicitacao\n");
+        printf(" 2 - Editar solicitacao\n");
+        printf(" 3 - Remover solicitacao\n");
+        printf(" 4 - Listagem geral\n");
+        printf(" 5 - Listagem por tipo de necessidade\n");
+        printf(" 6 - Listagem por categoria de atendimento\n");
+        printf(" 7 - Listagem por prioridade\n");
+        printf(" 8 - Listagem por status\n");
+        printf(" 9 - Consultar indicadores\n");
+        printf(" 0 - Sair\n\n");
+        linha();
+        op = lerInteiro("Informe a opcao desejada: ", 0, 9);
+
+        switch (op) {
+            case 1: inserir(); break;
+            case 2: editar(); break;
+            case 3: remover(); break;
+            case 4: listagemGeral(); break;
+            case 5: listagemPorTipo(); break;
+            case 6: listagemPorCategoria(); break;
+            case 7: listagemPorPrioridade(); break;
+            case 8: listagemPorStatus(); break;
+            case 9: indicadores(); break;
+            case 0: fclose(parq); printf("\nPrograma encerrado. Ate logo!\n"); break;
+        }
+    } while (op != 0);
+
+    return 0;
+}
